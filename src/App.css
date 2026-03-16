@@ -1,0 +1,105 @@
+/* השורה הזו חובה כדי שהמפה תעבוד! */
+@import url('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
+
+body {
+    margin: 0;
+    background-color: #0d1117;
+    color: #00ff41;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;
+}
+
+.main-container {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* המפה תופסת את כל המסך */
+.radar-section {
+    width: 100%;
+    height: 100%;
+    position: relative;
+}
+
+/* כדי שהמפה תתפרס על כל הדיב */
+.leaflet-container {
+    width: 100%;
+    height: 100%;
+}
+
+/* מנקה רקעים כדי שהמטוס ייראה כמו שצריך */
+.clear-plane-icon {
+    background: transparent;
+    border: none;
+}
+
+/* --- עיצוב המגירה והכפתורים (נשאר אותו דבר) --- */
+.toggle-btn {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    z-index: 1000; /* חייב להיות מעל המפה של Leaflet שיש לה z-index גבוה */
+    background-color: #238636;
+    color: white;
+    border: 1px solid #00ff41;
+    padding: 10px 20px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.control-panel {
+    position: absolute;
+    top: 0;
+    right: -350px;
+    width: 300px;
+    height: 100vh;
+    background-color: rgba(13, 17, 23, 0.95);
+    border-left: 2px solid #00ff41;
+    padding: 20px;
+    z-index: 2000;
+    transition: right 0.4s ease-in-out;
+    direction: rtl;
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.control-panel.open {
+    right: 0;
+}
+
+.close-panel-btn {
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    background: transparent;
+    border: 1px solid #ff4444;
+    color: #ff4444;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.control-form { display: flex; flex-direction: column; gap: 10px; }
+.form-group { display: flex; flex-direction: column; }
+label { font-size: 12px; color: #8b949e; margin-bottom: 5px; }
+input { background-color: #0d1117; border: 1px solid #30363d; color: #00ff41; padding: 8px; direction: ltr; text-align: left;}
+button.launch-btn { background-color: #238636; color: white; border: none; padding: 12px; cursor: pointer; font-weight: bold; margin-top: 10px; }
+
+/* כפתור מחיקת מטוס מתוך הפופ-אפ של המפה */
+.delete-plane-btn {
+    background-color: #da3633;
+    color: white;
+    border: none;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    width: 100%;
+    margin-top: 10px;
+    font-weight: bold;
+}
