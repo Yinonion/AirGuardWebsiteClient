@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {MapContainer, TileLayer, Marker, Popup, Polyline, useMapEvents, Tooltip, CircleMarker, useMap} from 'react-leaflet';
 import L from 'leaflet';
 import './App.css';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate} from 'react-router-dom';
 import Login from './Login'; // ייבוא של מסך ההתחברות (נמצא באותה תיקייה)
+import Register from './Register';
 
 // הגדרת 5 מסלולי הנחיתה בנתב"ג והסביבה
 const AIRPORT_RUNWAYS = [
@@ -45,6 +46,8 @@ const getPlaneColor = (isEmergency, state) => {
     switch (state) {
         case 'APPROACH':
             return '#00ff41'; // גישה לנחיתה - ירוק
+        case 'FINAL_APPROACH':
+            return '#00ff8c'; // גישה אחרונה לפני נחיתה - ירוק מוזר
         case 'LANDING':
             return '#ffffff'; // נחיתה ובלימה - לבן
         case 'HOLDING':
@@ -177,7 +180,7 @@ const renderGrid = () => {
         const distKm = Math.abs(i * 10); // חישוב המרחק המוחלט (10, 20, 30...)
 
         // הוספת מספרי המרחקים על הצירים המרכזיים (מדלגים על נקודת האפס - נתב"ג)
-        if (i !== 0 && i % 2 === 0) {
+        if (i !== 0) {
 
             // עיצוב טקסט נקי, ללא רקע, עם זוהר עדין
             const labelStyle = "color: #ffffff; font-size: 11px; font-family: monospace; opacity: 0.6; text-shadow: 0px 0px 5px rgba(0, 255, 65, 0.8); background: transparent; text-align: center; font-weight: bold;";
@@ -211,6 +214,15 @@ function RadarSystem() {
     const [planes, setPlanes] = useState([]);
     const [isPanelOpen, setIsPanelOpen] = useState(false);
     const [isSpawnEnabled, setIsSpawnEnabled] = useState(true);
+
+    const navigate = useNavigate();
+
+    const handleLogout = () => {
+        localStorage.removeItem('token');
+        localStorage.removeItem('role');
+        localStorage.removeItem('fullName');
+        navigate('/login');
+    };
 
     // שמירת רמת הזום הנוכחית של המפה (מתחיל ב-10)
     const [mapZoom, setMapZoom] = useState(10);
@@ -367,6 +379,52 @@ function RadarSystem() {
 
     return (
         <div className="main-container">
+
+            {/* אזור תצוגת משתמש מחובר (שמאל למטה, ליד כפתור הזום) */}
+            <div style={{
+                position: 'absolute',
+                bottom: '30px', // טיפה מוגבה כדי להיות מיושר בצורה מושלמת עם מרכז כפתור הזום
+                left: '210px',
+                zIndex: 1000
+            }}>
+            <span style={{ color: '#00ff41', fontFamily: 'monospace', textShadow: '0 0 5px #00ff41', fontSize: '15px' }}>
+                Logged in: {localStorage.getItem('fullName')}
+            </span>
+            </div>
+
+            {/* אזור פעולות אדמין והתנתקות (ימין למטה) */}
+            <div style={{
+                position: 'absolute',
+                bottom: '20px',
+                right: '20px',
+                zIndex: 900, // קצת פחות מ-1000 כדי שהתפריט הצידי של המטוסים יכסה אותו כשצריך
+                display: 'flex',
+                flexDirection: 'column', // מסדר את הכפתורים אחד מעל השני!
+                gap: '12px',
+                alignItems: 'flex-end' // מיישר אותם ימינה
+            }}>
+                {/* כפתור הרשמה - מופיע רק למנהל */}
+                {localStorage.getItem('role')?.toUpperCase() === 'ADMIN' && (
+                    <button onClick={() => navigate('/register')} style={{
+                        background: '#ffaa00', color: '#000', border: 'none', padding: '8px 20px',
+                        borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold',
+                        boxShadow: '0 0 10px rgba(255, 170, 0, 0.4)', width: '100%', fontFamily: 'monospace'
+                    }}>
+                        Register Controller
+                    </button>
+                )}
+
+                {/* כפתור התנתקות - לכולם, יושב למטה */}
+                <button onClick={handleLogout} style={{
+                    background: 'rgba(0, 0, 0, 0.8)', color: '#ff4444', border: '1px solid #ff4444',
+                    padding: '8px 20px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold',
+                    width: '100%', fontFamily: 'monospace', boxShadow: '0 0 10px rgba(255, 68, 68, 0.2)'
+                }}>
+                    Logout
+                </button>
+            </div>
+
+
             <button className="toggle-btn" onClick={() => setIsPanelOpen(!isPanelOpen)}>
                 {isPanelOpen ? 'CLOSE X' : 'ADD PLANE +'}
             </button>
@@ -718,6 +776,12 @@ const ProtectedRoute = ({ children }) => {
     return token ? children : <Navigate to="/login" replace />;
 };
 
+// שומר שמוודא שרק אדמין נכנס
+const AdminRoute = ({ children }) => {
+    const role = localStorage.getItem('role');
+    return role?.toUpperCase() === 'ADMIN' ? children : <Navigate to="/radar" replace />;
+};
+
 // פונקציית ה-App הראשית שתנהל את המסכים
 function App() {
     return (
@@ -734,6 +798,13 @@ function App() {
                     <ProtectedRoute>
                         <RadarSystem />
                     </ProtectedRoute>
+                } />
+
+                {/* הנתיב למסך ההרשמה*/}
+                <Route path="/register" element={
+                    <AdminRoute>
+                        <Register />
+                    </AdminRoute>
                 } />
 
                 {/* כל נתיב לא הגיוני אחר יזרוק את המשתמש ללוגין */}
