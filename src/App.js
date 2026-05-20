@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import {MapContainer, TileLayer, Marker, Popup, Polyline, useMapEvents, Tooltip, CircleMarker, useMap} from 'react-leaflet';
 import L from 'leaflet';
 import './App.css';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import Login from './Login'; // ייבוא של מסך ההתחברות (נמצא באותה תיקייה)
 
 // הגדרת 5 מסלולי הנחיתה בנתב"ג והסביבה
 const AIRPORT_RUNWAYS = [
@@ -30,8 +32,32 @@ const PLANE_MODELS = {
     "Gulfstream G650": { size: "Small", weight: 18 }
 };
 
+// פונקציית עזר להחזרת הצבע המתאים לפי סטטוס המטוס
+const getPlaneColor = (isEmergency, state) => {
+    // חוקי Jackson (בוליאני ב-JSON) -jackson לפעמים שולח כ-emergency
+    const isEmerg = (typeof isEmergency === 'object') ? isEmergency.emergency : isEmergency;
+
+    if (isEmerg) {
+        return '#ff4444'; // חירום - אדום
+    }
+
+    // ה-switch בודק את הסטטוסים בדיוק כפי שהם מגיעים מה-Java בשרת
+    switch (state) {
+        case 'APPROACH':
+            return '#00ff41'; // גישה לנחיתה - ירוק
+        case 'LANDING':
+            return '#ffffff'; // נחיתה ובלימה - לבן
+        case 'HOLDING':
+            return '#cc00ff'; // מגדל המתנה אנכי - סגול
+        case 'EN_ROUTE':
+        case 'CRUISE':
+        default:
+            return '#00bbf9'; // טיסה בנתיב / שיוט - כחול
+    }
+};
+
 // פונקציה חכמה שמייצרת אייקון ולוקחת בחשבון גם גודל, גם גובה, וגם את רמת הזום של המפה!
-const createPlaneIcon = (heading, size, altitude, currentZoom) => {
+const createPlaneIcon = (heading, size, altitude, currentZoom, isEmergency, state) => {
     let baseSize = 20;
     if (size === 'Small') baseSize = 14;
     else if (size === 'Medium') baseSize = 22;
@@ -45,11 +71,20 @@ const createPlaneIcon = (heading, size, altitude, currentZoom) => {
     // מוודאים שהמטוס לא נעלם לגמרי (מינימום 4 פיקסלים) ולא נהיה ענק מדי (מקסימום 150 פיקסלים)
     const finalSize = Math.max(4, Math.min(150, baseSize * altitudeFactor * zoomFactor));
 
+    let planeColor = '#00ff41'; // ברירת מחדל - ירוק
+
+    planeColor = getPlaneColor(isEmergency, state);
+
+    // הוספת הקלאס של ההבהוב רק אם יש חירום
+    const emergencyClass = isEmergency ? ' emergency-plane' : '';
+
+    const divStyle = `transform: rotate(${heading}deg); width: ${finalSize}px; height: ${finalSize}px; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0px 0px 8px ${planeColor}); transition: all 1s linear;`;
+
     return new L.divIcon({
-        className: 'clear-plane-icon',
-        html: `<div style="transform: rotate(${heading}deg); width: ${finalSize}px; height: ${finalSize}px; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 0 5px #00ff41); transition: all 1s linear;">
-             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#00ff41" width="100%" height="100%">
-               <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+        className: `clear-plane-icon${emergencyClass}`,
+        html: `<div style="${divStyle}">
+             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="fill: ${planeColor} !important;" width="100%" height="100%">
+                <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
              </svg>
            </div>`,
         iconSize: [finalSize, finalSize],
@@ -104,7 +139,75 @@ function AirportZoomButton() {
     );
 }
 
-function App() {
+// פונקציה לייצור רשת ה-Grid (משבצות של 10x10 ק"מ)
+const renderGrid = () => {
+    const tlvX = 32.01; // קו רוחב - נתב"ג
+    const tlvY = 34.88; // קו אורך - נתב"ג
+
+    // חישוב המרחק במעלות עבור 10 ק"מ
+    const stepX = 10 / 111.0; // תזוזה של 10 ק"מ צפונה/דרומה
+    const stepY = 10 / 94.1;  // תזוזה של 10 ק"מ מזרחה/מערבה
+
+    const lines = [];
+    const gridSize = 20; // נצייר 20 קווים לכל כיוון (מכסה רדיוס של 200 ק"מ)
+
+    for (let i = -gridSize; i <= gridSize; i++) {
+        // קווים אופקיים (מזרח-מערב) - רצים על ציר ה-X
+        const currentX = tlvX + (i * stepX);
+        // ציור הקווים האופקיים
+        lines.push(
+            <Polyline
+                key={`h-${i}`}
+                positions={[[currentX, tlvY - (gridSize * stepY)], [currentX, tlvY + (gridSize * stepY)]]}
+                color="#444" weight={1} opacity={0.4} dashArray="4, 6"
+            />
+        );
+
+        // קווים אנכיים (צפון-דרום) - רצים על ציר ה-Y
+        const currentY = tlvY + (i * stepY);
+        // ציור הקווים האנכיים
+        lines.push(
+            <Polyline
+                key={`v-${i}`}
+                positions={[[tlvX - (gridSize * stepX), currentY], [tlvX + (gridSize * stepX), currentY]]}
+                color="#444" weight={1} opacity={0.4} dashArray="4, 6"
+            />
+        );
+
+        const distKm = Math.abs(i * 10); // חישוב המרחק המוחלט (10, 20, 30...)
+
+        // הוספת מספרי המרחקים על הצירים המרכזיים (מדלגים על נקודת האפס - נתב"ג)
+        if (i !== 0 && i % 2 === 0) {
+
+            // עיצוב טקסט נקי, ללא רקע, עם זוהר עדין
+            const labelStyle = "color: #ffffff; font-size: 11px; font-family: monospace; opacity: 0.6; text-shadow: 0px 0px 5px rgba(0, 255, 65, 0.8); background: transparent; text-align: center; font-weight: bold;";
+
+            // תוויות צפון / דרום (יושבות על הקו המרכזי)
+            const nsLabel = i > 0 ? `${distKm}N` : `${distKm}S`;
+            const nsIcon = new L.divIcon({
+                className: 'grid-label-icon',
+                html: `<div style="${labelStyle}">${nsLabel}</div>`,
+                iconSize: [30, 20],
+                iconAnchor: [15, 10]
+            });
+            // מוסיפים Marker שאי אפשר ללחוץ עליו (interactive={false}) כדי שלא יפריע למטוסים
+            lines.push(<Marker key={`label-ns-${i}`} position={[currentX, tlvY]} icon={nsIcon} interactive={false} />);
+
+            // תוויות מזרח / מערב (יושבות על הקו המרכזי)
+            const ewLabel = i > 0 ? `${distKm}E` : `${distKm}W`;
+            const ewIcon = new L.divIcon({
+                className: 'grid-label-icon',
+                html: `<div style="${labelStyle}">${ewLabel}</div>`,
+                iconSize: [30, 20],
+                iconAnchor: [15, 10]
+            });
+            lines.push(<Marker key={`label-ew-${i}`} position={[tlvX, currentY]} icon={ewIcon} interactive={false} />);
+        }
+    }
+    return lines;
+};
+
+function RadarSystem() {
     const [planes, setPlanes] = useState([]);
     const [isPanelOpen, setIsPanelOpen] = useState(false);
     const [isSpawnEnabled, setIsSpawnEnabled] = useState(true);
@@ -116,23 +219,30 @@ function App() {
     const [trackedPlanes, setTrackedPlanes] = useState([]);
 
     const [newPlane, setNewPlane] = useState({
-        airline: 'ELAL', flightNumber: '', model: 'Custom (Manual)', x: 32.01, y: 34.88, heading: 270, speed: 800, altitude: 30000, size: 'Medium', weight: 60,
+        airline: 'ELAL', flightNumber: '', model: 'Custom (Manual)',
+        distNS: 0, // מרחק צפון/דרום בק"מ
+        distEW: 0, // מרחק מזרח/מערב בק"מ
+        heading: 270, speed: 800, altitude: 30000, size: 'Medium', weight: 60,
         flightType: 'Arrival'
     });
 
     const [isAtcPanelOpen, setIsAtcPanelOpen] = useState(true);
 
     const fetchPlanes = () => {
-        fetch('http://localhost:8080/api/planes')
+        const token = localStorage.getItem('token'); // שולפים את הטוקן
+        fetch('http://localhost:8080/api/planes', {
+            headers: { 'Authorization': `Bearer ${token}` } // מוסיפים אותו לבקשה!
+        })
             .then(response => response.json())
             .then(data => setPlanes(data))
             .catch(error => console.error("Error fetching planes:", error));
     };
     const toggleAutoSpawn = async () => {
         try {
+            const token = localStorage.getItem('token');
             // הוספתי /api/ לפני ה-toggle-spawn
             const response = await fetch('http://localhost:8080/api/toggle-spawn', {
-                method: 'POST',
+                method: 'POST', headers: { 'Authorization': `Bearer ${token}` } // הוספת הטוקן
             });
 
             if (response.ok) {
@@ -202,10 +312,15 @@ function App() {
         if (s === 'Medium' && (w < 20 || w > 150)) return alert("Validation Error: Medium planes typically weigh between 20 and 150 tons.");
         if (s === 'Large' && (w < 150 || w > 600)) return alert("Validation Error: Large planes typically weigh between 150 and 600 tons.");
 
-        // --- חסם אבטחה / אימות גובה ביחס למרחק (Glide Slope) ---
         const tlvX = 32.01;
         const tlvY = 34.88;
-        const distanceDegrees = Math.sqrt(Math.pow(Number(newPlane.x) - tlvX, 2) + Math.pow(Number(newPlane.y) - tlvY, 2));
+
+        // --- תרגום קילומטרים לקואורדינטות מפה ---
+        const calculatedX = tlvX + (Number(newPlane.distNS) / 111.0);
+        const calculatedY = tlvY + (Number(newPlane.distEW) / 94.1);
+
+        // --- חסם אבטחה / אימות גובה ביחס למרחק (Glide Slope) ---
+        const distanceDegrees = Math.sqrt(Math.pow(calculatedX - tlvX, 2) + Math.pow(calculatedY - tlvY, 2));
         const maxAllowedAltitude = distanceDegrees * 40000;
 
         const currentAltitude = Number(newPlane.altitude);
@@ -217,8 +332,8 @@ function App() {
         // --- 4. בניית האובייקט הסופי שיישלח לשרת ---
         const planeToSend = {
             id: fullPlaneId, // שולחים את ה-ID המחובר שייצרנו
-            x: Number(newPlane.x),
-            y: Number(newPlane.y),
+            x: calculatedX,
+            y: calculatedY,
             heading: Number(newPlane.heading),
             speed: Number(newPlane.speed),
             altitude: Number(newPlane.altitude),
@@ -228,8 +343,10 @@ function App() {
             model: newPlane.model
         };
 
+        const token = localStorage.getItem('token');
         fetch('http://localhost:8080/api/planes', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(planeToSend),
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` // הוספת הטוקן
+            }, body: JSON.stringify(planeToSend),
         }).then(() => {
             fetchPlanes();
             setIsPanelOpen(false);
@@ -239,7 +356,11 @@ function App() {
     };
 
     const handleDeletePlane = (id) => {
-        fetch(`http://localhost:8080/api/planes/${id}`, { method: 'DELETE' })
+        const token = localStorage.getItem('token');
+        fetch(`http://localhost:8080/api/planes/${id}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${token}` } // הוספת הטוקן
+        })
             .then(() => fetchPlanes())
             .catch((error) => console.error('Error deleting plane:', error));
     };
@@ -339,6 +460,9 @@ function App() {
                 <MapContainer center={[32.01, 34.88]} zoom={10} scrollWheelZoom={true}>
                     <TileLayer url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" attribution='&copy; OSM contributors' />
 
+                    {/* ציור הרשת (Grid) מתחת למטוסים */}
+                    {renderGrid()}
+
                     {/* ציור מסלולי הנחיתה של שדה התעופה */}
                     {AIRPORT_RUNWAYS.map(rwy => (
                         <Polyline
@@ -368,6 +492,7 @@ function App() {
                         const len2 = Math.sqrt(dx2*dx2 + dy2*dy2);
                         const ils2 = [edge2[0] + (dx2/len2)*0.15, edge2[1] + (dy2/len2)*0.15];
 
+
                         return (
                             <React.Fragment key={`ils-${index}`}>
                                 {/* ציר גישה מקווקו */}
@@ -396,11 +521,11 @@ function App() {
 
                             {/* הקו יופיע רק אם המטוס נמצא ברשימת המעקב */}
                             {trackedPlanes.includes(plane.id) && plane.pathHistory && plane.pathHistory.length > 1 && (
-                                <Polyline positions={plane.pathHistory} color="#00ff41" dashArray="5, 10" weight={2} opacity={0.6} />
+                                <Polyline positions={plane.pathHistory} color={getPlaneColor(plane.emergency, plane.state)} dashArray="5, 10" weight={2} opacity={0.6} />
                             )}
 
                             {/* מעבירים לפונקציית האייקון גם את הזום הנוכחי */}
-                            <Marker position={[plane.x, plane.y]} icon={createPlaneIcon(plane.heading, plane.size, plane.altitude, mapZoom)}>
+                            <Marker position={[plane.x, plane.y]} icon={createPlaneIcon(plane.heading, plane.size, plane.altitude, mapZoom, plane.emergency, plane.state)}>
                                 <Popup>
                                     <div style={{ textAlign: 'center', direction: 'ltr' }}>
                                         <h3 style={{ margin: '0 0 10px 0', color: '#000' }}>{plane.id}</h3>
@@ -445,7 +570,7 @@ function App() {
             {/* --- המשך לוח הבקרה (בלי שינוי) --- */}
             <div className={`control-panel ${isPanelOpen ? 'open' : ''}`}>
                 <button className="close-panel-btn" onClick={() => setIsPanelOpen(false)}>X</button>
-                <h2 style={{ marginTop: '30px', marginRight: '20px' }}>Control Tower 🛂</h2>
+                <h2 style={{ marginTop: '30px', marginRight: '50px' }}>Control Tower</h2>
 
                 <div className="control-form" style={{ maxHeight: '90vh', overflowY: 'auto', paddingRight: '11px' }}>
 
@@ -504,8 +629,14 @@ function App() {
                     </div>
 
                     {/* מפה והלאה זה הקוד שכבר יש לך... */}
-                    <div className="form-group"><label>Latitude (X)</label><input type="number" step="0.01" name="x" value={newPlane.x} onChange={handleInputChange} /></div>
-                    <div className="form-group"><label>Longitude (Y)</label><input type="number" step="0.01" name="y" value={newPlane.y} onChange={handleInputChange} /></div>
+                    <div className="form-group">
+                        <label>מרחק צפון/דרום מנתב"ג (בק"מ)</label>
+                        <input type="number" step="1" name="distNS" value={newPlane.distNS} onChange={handleInputChange} placeholder="חיובי=צפון, שלילי=דרום" />
+                    </div>
+                    <div className="form-group">
+                        <label>מרחק מזרח/מערב מנתב"ג (בק"מ)</label>
+                        <input type="number" step="1" name="distEW" value={newPlane.distEW} onChange={handleInputChange} placeholder="חיובי=מזרח, שלילי=מערב" />
+                    </div>
                     {/* בחירת דגם מטוס מתוך ה-Presets */}
                     <div className="form-group">
                         <label>Plane Model (Preset)</label>
@@ -577,6 +708,38 @@ function App() {
                 </div>
             </div>
         </div>
+    );
+}
+
+
+// רכיב הגנה - בודק אם המשתמש מחובר
+const ProtectedRoute = ({ children }) => {
+    const token = localStorage.getItem('token');
+    return token ? children : <Navigate to="/login" replace />;
+};
+
+// פונקציית ה-App הראשית שתנהל את המסכים
+function App() {
+    return (
+        <BrowserRouter>
+            <Routes>
+                {/* דף הבית מפנה אוטומטית למסך ההתחברות */}
+                <Route path="/" element={<Navigate to="/login" replace />} />
+
+                {/* מסך הלוגין */}
+                <Route path="/login" element={<Login />} />
+
+                {/* מסך הרדאר - חסום למי שאין לו טוקן! */}
+                <Route path="/radar" element={
+                    <ProtectedRoute>
+                        <RadarSystem />
+                    </ProtectedRoute>
+                } />
+
+                {/* כל נתיב לא הגיוני אחר יזרוק את המשתמש ללוגין */}
+                <Route path="*" element={<Navigate to="/login" replace />} />
+            </Routes>
+        </BrowserRouter>
     );
 }
 

@@ -103,3 +103,13 @@ button.launch-btn { background-color: #238636; color: white; border: none; paddi
     margin-top: 10px;
     font-weight: bold;
 }
+
+.emergency-plane {
+    animation: blinkAlert 1s infinite;
+}
+
+@keyframes blinkAlert {
+    0% { opacity: 1; }
+    50% { opacity: 0.3; }
+    100% { opacity: 1; }
+}
