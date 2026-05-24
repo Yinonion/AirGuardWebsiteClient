@@ -5,6 +5,7 @@ import './App.css';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate} from 'react-router-dom';
 import Login from './Login'; // ייבוא של מסך ההתחברות (נמצא באותה תיקייה)
 import Register from './Register';
+import { encryptPlaneWithTimestamp } from './aesEncryption';
 
 // הגדרת 5 מסלולי הנחיתה בנתב"ג והסביבה
 const AIRPORT_RUNWAYS = [
@@ -111,7 +112,7 @@ function AirportZoomButton() {
 
     const handleZoomToAirport = () => {
         // פקודת שינוי מיקום וזום: קופץ לקואורדינטות של נתב"ג בזום קרוב מאוד (רמה 14)
-        map.setView([32.01, 34.88], 12, {
+        map.setView([32.01, 34.88], 11, {
             animate: true,
             duration: 1.5 // משך האנימציה בשניות לחוויה חלקה
         });
@@ -355,16 +356,23 @@ function RadarSystem() {
             model: newPlane.model
         };
 
+        // קוד חדש עם AES
         const token = localStorage.getItem('token');
-        fetch('http://localhost:8080/api/planes', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` // הוספת הטוקן
-            }, body: JSON.stringify(planeToSend),
-        }).then(() => {
-            fetchPlanes();
-            setIsPanelOpen(false);
-            // לאפס את מספר הטיסה כדי שיהיה ריק למטוס הבא:
-            setNewPlane(prev => ({ ...prev, flightNumber: '' }));
-        }).catch((error) => console.error('Error:', error));
+        encryptPlaneWithTimestamp(planeToSend).then(encryptedPayload => {
+            fetch('http://localhost:8080/api/planes', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}` // הוספת הטוקן
+                },
+                body: JSON.stringify({ payload: encryptedPayload }),
+            }).then(() => {
+                fetchPlanes();
+                setIsPanelOpen(false);
+                // לאפס את מספר הטיסה כדי שיהיה ריק למטוס הבא
+                setNewPlane(prev => ({ ...prev, flightNumber: '' }));
+            }).catch((error) => console.error('Error:', error));
+        }).catch((error) => console.error('Encryption error:', error));
     };
 
     const handleDeletePlane = (id) => {
