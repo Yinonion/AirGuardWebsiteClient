@@ -60,7 +60,7 @@ const getPlaneColor = (isEmergency, state) => {
     }
 };
 
-// פונקציה חכמה שמייצרת אייקון ולוקחת בחשבון גם גודל, גם גובה, וגם את רמת הזום של המפה!
+// פונקציה חכמה שמייצרת אייקון ולוקחת בחשבון גם גודל, גם גובה, וגם את רמת הזום של המפה
 const createPlaneIcon = (heading, size, altitude, currentZoom, isEmergency, state) => {
     let baseSize = 20;
     if (size === 'Small') baseSize = 14;
@@ -138,7 +138,7 @@ function AirportZoomButton() {
                 letterSpacing: '0.5px'
             }}
         >
-            🔍 Zoom to Airport
+            Zoom to Airport
         </button>
     );
 }
@@ -244,18 +244,18 @@ function RadarSystem() {
     const fetchPlanes = () => {
         const token = localStorage.getItem('token'); // שולפים את הטוקן
         fetch('http://localhost:8080/api/planes', {
-            headers: { 'Authorization': `Bearer ${token}` } // מוסיפים אותו לבקשה!
+            headers: { 'Authorization': `Bearer ${token}` } // מוסיפים אותו לבקשה
         })
             .then(response => response.json())
             .then(data => setPlanes(data))
             .catch(error => console.error("Error fetching planes:", error));
     };
+
     const toggleAutoSpawn = async () => {
         try {
             const token = localStorage.getItem('token');
-            // הוספתי /api/ לפני ה-toggle-spawn
             const response = await fetch('http://localhost:8080/api/toggle-spawn', {
-                method: 'POST', headers: { 'Authorization': `Bearer ${token}` } // הוספת הטוקן
+                method: 'POST', headers: { 'Authorization': `Bearer ${token}` }
             });
 
             if (response.ok) {
@@ -270,9 +270,30 @@ function RadarSystem() {
     };
 
     useEffect(() => {
+        // חיבור ראשוני ל-HTTP לקבלת נתונים מיידית
         fetchPlanes();
-        const interval = setInterval(fetchPlanes, 1000);
-        return () => clearInterval(interval);
+
+        // WebSocket - מקבל עדכונים בזמן אמת מהשרת
+        const ws = new WebSocket('ws://localhost:8080/ws/radar');
+
+        ws.onopen = () => {
+            console.log('WebSocket Connected to AirGuard Server');
+        };
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            setPlanes(data);
+        };
+
+        ws.onerror = (error) => {
+            console.error('WebSocket error:', error);
+        };
+
+        ws.onclose = () => {
+            console.log('WebSocket Disconnected');
+        };
+
+        return () => ws.close();
     }, []);
 
     const handleInputChange = (e) => {
@@ -304,16 +325,16 @@ function RadarSystem() {
     };
 
     const handleLaunch = () => {
-        // --- 1. אימות חובה למספר הטיסה ---
+        // אימות חובה למספר הטיסה
         if (!newPlane.flightNumber || newPlane.flightNumber <= 0) {
             alert('Please enter a valid flight number!');
             return;
         }
 
-        // --- 2. יצירת ה-ID המלא מתוך החברה והמספר ---
+        //  יצירת ה-ID המלא מתוך החברה והמספר
         const fullPlaneId = `${newPlane.airline}-${newPlane.flightNumber}`;
 
-        // --- 3. בדיקה אם המטוס כבר קיים (לפי ה-ID המלא) ---
+        //  בדיקה אם המטוס כבר קיים (לפי ה-ID המלא)
         if (planes.some(plane => plane.id === fullPlaneId)) {
             alert(`Error: A plane with Call Sign '${fullPlaneId}' is already on the radar!`);
             return;
@@ -328,11 +349,11 @@ function RadarSystem() {
         const tlvX = 32.01;
         const tlvY = 34.88;
 
-        // --- תרגום קילומטרים לקואורדינטות מפה ---
+        //  תרגום קילומטרים לקואורדינטות מפה
         const calculatedX = tlvX + (Number(newPlane.distNS) / 111.0);
         const calculatedY = tlvY + (Number(newPlane.distEW) / 94.1);
 
-        // --- חסם אבטחה / אימות גובה ביחס למרחק (Glide Slope) ---
+        //  חסם אבטחה / אימות גובה ביחס למרחק (Glide Slope) שיהיה הגיוני
         const distanceDegrees = Math.sqrt(Math.pow(calculatedX - tlvX, 2) + Math.pow(calculatedY - tlvY, 2));
         const maxAllowedAltitude = distanceDegrees * 40000;
 
@@ -342,9 +363,9 @@ function RadarSystem() {
             return;
         }
 
-        // --- 4. בניית האובייקט הסופי שיישלח לשרת ---
+        //  בניית האובייקט הסופי שיישלח לשרת
         const planeToSend = {
-            id: fullPlaneId, // שולחים את ה-ID המחובר שייצרנו
+            id: fullPlaneId,
             x: calculatedX,
             y: calculatedY,
             heading: Number(newPlane.heading),
@@ -356,14 +377,14 @@ function RadarSystem() {
             model: newPlane.model
         };
 
-        // קוד חדש עם AES
+        // קוד AES
         const token = localStorage.getItem('token');
         encryptPlaneWithTimestamp(planeToSend).then(encryptedPayload => {
             fetch('http://localhost:8080/api/planes', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}` // הוספת הטוקן
+                    'Authorization': `Bearer ${token}` // הוספת הטוקן ל-header
                 },
                 body: JSON.stringify({ payload: encryptedPayload }),
             }).then(() => {
@@ -434,11 +455,11 @@ function RadarSystem() {
 
 
             <button className="toggle-btn" onClick={() => setIsPanelOpen(!isPanelOpen)}>
-                {isPanelOpen ? 'CLOSE X' : 'ADD PLANE +'}
+                {isPanelOpen ? 'CLOSE X' : 'ADD PLANE'}
             </button>
 
             <div className="radar-section">
-                {/* ================= חלונית מצב מסלולים (ATC Control Panel) ================= */}
+                {/* חלונית מצב מסלולים (ATC Control Panel */}
 
                 {!isAtcPanelOpen && (
                     <button
@@ -458,7 +479,7 @@ function RadarSystem() {
                             boxShadow: '0 0 10px rgba(0, 255, 0, 0.2)'
                         }}
                     >
-                        🗼 Open ATC Status
+                        Open ATC Status
                     </button>
                 )}
 
@@ -466,7 +487,7 @@ function RadarSystem() {
                     <div style={{
                         position: 'absolute',
                         top: '20px',
-                        left: '20px', // הועבר לצד שמאל!
+                        left: '20px',
                         zIndex: 1000,
                         background: 'rgba(0, 15, 0, 0.85)',
                         border: '1px solid #00ff00',
@@ -478,7 +499,7 @@ function RadarSystem() {
                         boxShadow: '0 0 10px rgba(0, 255, 0, 0.2)'
                     }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #00ff00', paddingBottom: '10px', marginBottom: '15px' }}>
-                            <h3 style={{ margin: 0 }}>🗼 ATC Runway Status</h3>
+                            <h3 style={{ margin: 0 }}>ATC Runway Status</h3>
                             <button
                                 onClick={() => setIsAtcPanelOpen(false)}
                                 style={{
@@ -523,7 +544,7 @@ function RadarSystem() {
                     </div>
                 )}
 
-                <MapContainer center={[32.01, 34.88]} zoom={10} scrollWheelZoom={true}>
+                <MapContainer zoomControl={false} center={[32.01, 34.88]} zoom={10} scrollWheelZoom={true}>
                     <TileLayer url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" attribution='&copy; OSM contributors' />
 
                     {/* ציור הרשת (Grid) מתחת למטוסים */}
@@ -770,7 +791,7 @@ function RadarSystem() {
                             />
                         </div>
                     </div>
-                    <button className="launch-btn" onClick={handleLaunch}>LAUNCH PLANE 🚀</button>
+                    <button className="launch-btn" onClick={handleLaunch}>LAUNCH PLANE</button>
                 </div>
             </div>
         </div>
@@ -801,7 +822,7 @@ function App() {
                 {/* מסך הלוגין */}
                 <Route path="/login" element={<Login />} />
 
-                {/* מסך הרדאר - חסום למי שאין לו טוקן! */}
+                {/* מסך הרדאר - חסום למי שאין לו טוקן */}
                 <Route path="/radar" element={
                     <ProtectedRoute>
                         <RadarSystem />
